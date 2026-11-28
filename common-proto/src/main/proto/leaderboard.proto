@@ -1,0 +1,51 @@
+syntax = "proto3";
+
+package com.telemetry.proto.v1;
+
+option java_multiple_files = true;
+option java_package = "com.telemetry.proto.v1";
+option java_outer_classname = "LeaderboardProto";
+
+service LeaderboardService {
+  rpc GetPlayerRank(GetPlayerRankRequest) returns (GetPlayerRankResponse);
+  rpc GetTopPlayers(GetTopPlayersRequest) returns (GetTopPlayersResponse);
+}
+
+enum BoardType {
+  BOARD_TYPE_UNSPECIFIED = 0;
+  GLOBAL = 1;
+  REGION = 2;
+  SEASON = 3;
+}
+
+message LeaderboardEntry {
+  int64 rank = 1;
+  string player_id = 2;
+  int64 points = 3;
+}
+
+message GetPlayerRankRequest {
+  string game_id = 1;
+  BoardType board_type = 2;
+  string scope_key = 3;
+  string player_id = 4;
+  int32 neighbours = 5;
+}
+
+message GetPlayerRankResponse {
+  int64 rank = 1;
+  int64 points = 2;
+  int64 total_players = 3;
+  repeated LeaderboardEntry neighbours = 4;
+}
+
+message GetTopPlayersRequest {
+  string game_id = 1;
+  BoardType board_type = 2;
+  string scope_key = 3;
+  int32 limit = 4;
+}
+
+message GetTopPlayersResponse {
+  repeated LeaderboardEntry entries = 1;
+}

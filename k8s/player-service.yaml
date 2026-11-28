@@ -1,0 +1,114 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: player-service
+  namespace: telemetry-platform
+  labels:
+    app: player-service
+    app.kubernetes.io/part-of: telemetry-leaderboard-platform
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: player-service
+  template:
+    metadata:
+      labels:
+        app: player-service
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: "/actuator/prometheus"
+        prometheus.io/port: "8081"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        fsGroup: 1001
+      containers:
+        - name: player-service
+          image: ghcr.io/telemetry-platform/player-service:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8081
+            - name: grpc
+              containerPort: 9081
+          envFrom:
+            - configMapRef:
+                name: telemetry-platform-config
+          env:
+            - name: SERVER_PORT
+              value: "8081"
+            - name: GRPC_SERVER_PORT
+              value: "9081"
+            - name: SPRING_DATASOURCE_URL
+              value: "jdbc:postgresql://$(POSTGRES_HOST):$(POSTGRES_PORT)/player_db"
+            - name: SPRING_DATASOURCE_USERNAME
+              value: "player_user"
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: telemetry-platform-secrets
+                  key: PLAYER_DB_PASSWORD
+            - name: JWT_PRIVATE_KEY_PATH
+              value: /run/secrets/jwt-private.pem
+            - name: JWT_PUBLIC_KEY_PATH
+              value: /run/secrets/jwt-public.pem
+          volumeMounts:
+            - name: jwt-keys
+              mountPath: /run/secrets/jwt-private.pem
+              subPath: jwt-private.pem
+              readOnly: true
+            - name: jwt-keys
+              mountPath: /run/secrets/jwt-public.pem
+              subPath: jwt-public.pem
+              readOnly: true
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "256Mi"
+            limits:
+              cpu: "1000m"
+              memory: "512Mi"
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            timeoutSeconds: 3
+      volumes:
+        - name: jwt-keys
+          secret:
+            secretName: telemetry-platform-secrets
+            items:
+              - key: jwt-private.pem
+                path: jwt-private.pem
+              - key: jwt-public.pem
+                path: jwt-public.pem
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: player-service
+  namespace: telemetry-platform
+  labels:
+    app: player-service
+spec:
+  type: ClusterIP
+  selector:
+    app: player-service
+  ports:
+    - name: http
+      port: 8081
+      targetPort: http
+    - name: grpc
+      port: 9081
+      targetPort: grpc

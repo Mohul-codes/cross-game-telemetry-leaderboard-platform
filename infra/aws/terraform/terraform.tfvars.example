@@ -1,0 +1,11 @@
+# Copy to terraform.tfvars locally (gitignored) — NEVER commit real deployment values.
+project_name         = "telemetry-platform"
+environment          = "prod"
+aws_region           = "us-east-1"
+instance_type        = "t3.xlarge"
+root_volume_size_gb  = 30
+data_volume_size_gb  = 60
+domain_name          = "api.telemetry.example.com"
+image_tag            = "0000000"
+max_monthly_cost_usd = 160
+budget_alert_email   = "ops@example.com"

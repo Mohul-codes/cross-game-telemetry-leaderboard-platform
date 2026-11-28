@@ -1,0 +1,299 @@
+name: telemetry-aws-prod
+
+networks:
+  telemetry-private:
+    driver: bridge
+
+services:
+  caddy:
+    image: caddy:2.11.9-alpine
+    container_name: telemetry-caddy
+    restart: unless-stopped
+    mem_limit: 128m
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    environment:
+      DOMAIN_NAME: ${DOMAIN_NAME:?DOMAIN_NAME is required for HTTPS}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - /var/lib/telemetry-data/caddy-data:/data
+      - /var/lib/telemetry-data/caddy-config:/config
+    networks:
+      - telemetry-private
+
+  postgres:
+    image: postgres:17.12-alpine
+    container_name: telemetry-postgres
+    restart: unless-stopped
+    mem_limit: 1536m
+    command: ["postgres", "-c", "max_connections=120", "-c", "shared_buffers=512MB"]
+    environment:
+      POSTGRES_USER: ${POSTGRES_SUPERUSER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?required}
+      POSTGRES_DB: postgres
+      PLAYER_DB_PASSWORD: ${PLAYER_DB_PASSWORD:?required}
+      MATCH_DB_PASSWORD: ${MATCH_DB_PASSWORD:?required}
+      STATS_DB_PASSWORD: ${STATS_DB_PASSWORD:?required}
+      ACHIEVEMENT_DB_PASSWORD: ${ACHIEVEMENT_DB_PASSWORD:?required}
+    volumes:
+      - /var/lib/telemetry-data/postgres:/var/lib/postgresql/data
+      - ../postgres/01-init-databases.sh:/docker-entrypoint-initdb.d/01-init-databases.sh:ro
+    networks:
+      - telemetry-private
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_SUPERUSER:-postgres} -d player_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7.4.12-alpine
+    container_name: telemetry-redis
+    restart: unless-stopped
+    mem_limit: 512m
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "384mb", "--maxmemory-policy", "noeviction", "--requirepass", "${REDIS_PASSWORD:?required}"]
+    volumes:
+      - /var/lib/telemetry-data/redis:/data
+    networks:
+      - telemetry-private
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a ${REDIS_PASSWORD} ping | grep PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  kafka:
+    image: apache/kafka:4.4.0
+    container_name: telemetry-kafka
+    restart: unless-stopped
+    mem_limit: 1536m
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_RETENTION_MS: 604800000
+      KAFKA_HEAP_OPTS: "-Xms512m -Xmx1024m"
+      CLUSTER_ID: "4L6g3nShT-eMCtK--X86sw"
+    volumes:
+      - /var/lib/telemetry-data/kafka:/var/lib/kafka/data
+    networks:
+      - telemetry-private
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+
+  kafka-init:
+    image: apache/kafka:4.4.0
+    restart: "no"
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks:
+      - telemetry-private
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic match.completed.v1 --partitions 6 --replication-factor 1 --config retention.ms=604800000 &&
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic match.completed.v1.dlt --partitions 6 --replication-factor 1 --config retention.ms=1209600000
+
+  tempo:
+    image: grafana/tempo:2.10.10
+    restart: unless-stopped
+    mem_limit: 384m
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes:
+      - ../tempo/tempo.yaml:/etc/tempo.yaml:ro
+      - /var/lib/telemetry-data/tempo:/var/tempo
+    networks:
+      - telemetry-private
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.149.0
+    restart: unless-stopped
+    mem_limit: 256m
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ../otel/otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
+    networks:
+      - telemetry-private
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    restart: unless-stopped
+    mem_limit: 512m
+    volumes:
+      - ../prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - /var/lib/telemetry-data/prometheus:/prometheus
+    networks:
+      - telemetry-private
+
+  grafana:
+    image: grafana/grafana:12.4.16
+    restart: unless-stopped
+    mem_limit: 384m
+    # Bound exclusively to localhost; operators access via SSM port-forwarding (never publicly exposed)
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?required}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ../grafana/provisioning:/etc/grafana/provisioning:ro
+      - /var/lib/telemetry-data/grafana:/var/lib/grafana
+    networks:
+      - telemetry-private
+
+  player-service:
+    image: ${ECR_REGISTRY:?required}/telemetry-platform/player-service:${IMAGE_TAG:?required}
+    restart: unless-stopped
+    mem_limit: 512m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/player_db
+      SPRING_DATASOURCE_USERNAME: player_user
+      SPRING_DATASOURCE_PASSWORD: ${PLAYER_DB_PASSWORD:?required}
+      JWT_PRIVATE_KEY_PATH: /run/secrets/jwt-private.pem
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt-public.pem
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_TRACING_SAMPLING_PROBABILITY: "0.25"
+    volumes:
+      - /opt/telemetry/keys/jwt-private.pem:/run/secrets/jwt-private.pem:ro
+      - /opt/telemetry/keys/jwt-public.pem:/run/secrets/jwt-public.pem:ro
+    networks:
+      - telemetry-private
+
+  match-service:
+    image: ${ECR_REGISTRY:?required}/telemetry-platform/match-service:${IMAGE_TAG:?required}
+    restart: unless-stopped
+    mem_limit: 512m
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      player-service:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/match_db
+      SPRING_DATASOURCE_USERNAME: match_user
+      SPRING_DATASOURCE_PASSWORD: ${MATCH_DB_PASSWORD:?required}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      PLAYER_GRPC_ADDRESS: static://player-service:9081
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_TRACING_SAMPLING_PROBABILITY: "0.25"
+    networks:
+      - telemetry-private
+
+  statistics-service:
+    image: ${ECR_REGISTRY:?required}/telemetry-platform/statistics-service:${IMAGE_TAG:?required}
+    restart: unless-stopped
+    mem_limit: 512m
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/stats_db
+      SPRING_DATASOURCE_USERNAME: stats_user
+      SPRING_DATASOURCE_PASSWORD: ${STATS_DB_PASSWORD:?required}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_TRACING_SAMPLING_PROBABILITY: "0.25"
+    networks:
+      - telemetry-private
+
+  leaderboard-service:
+    image: ${ECR_REGISTRY:?required}/telemetry-platform/leaderboard-service:${IMAGE_TAG:?required}
+    restart: unless-stopped
+    mem_limit: 512m
+    depends_on:
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      player-service:
+        condition: service_healthy
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?required}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      PLAYER_GRPC_ADDRESS: static://player-service:9081
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_TRACING_SAMPLING_PROBABILITY: "0.25"
+    networks:
+      - telemetry-private
+
+  achievement-service:
+    image: ${ECR_REGISTRY:?required}/telemetry-platform/achievement-service:${IMAGE_TAG:?required}
+    restart: unless-stopped
+    mem_limit: 512m
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/achievement_db
+      SPRING_DATASOURCE_USERNAME: achievement_user
+      SPRING_DATASOURCE_PASSWORD: ${ACHIEVEMENT_DB_PASSWORD:?required}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_TRACING_SAMPLING_PROBABILITY: "0.25"
+    networks:
+      - telemetry-private
+
+  api-gateway:
+    image: ${ECR_REGISTRY:?required}/telemetry-platform/api-gateway:${IMAGE_TAG:?required}
+    restart: unless-stopped
+    mem_limit: 512m
+    depends_on:
+      redis:
+        condition: service_healthy
+      player-service:
+        condition: service_healthy
+      match-service:
+        condition: service_healthy
+      statistics-service:
+        condition: service_healthy
+      leaderboard-service:
+        condition: service_healthy
+      achievement-service:
+        condition: service_healthy
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?required}
+      PLAYER_SERVICE_URI: http://player-service:8081
+      MATCH_SERVICE_URI: http://match-service:8082
+      STATISTICS_SERVICE_URI: http://statistics-service:8083
+      LEADERBOARD_SERVICE_URI: http://leaderboard-service:8084
+      ACHIEVEMENT_SERVICE_URI: http://achievement-service:8085
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt-public.pem
+      GAME_SERVER_API_KEYS: ${GAME_SERVER_API_KEYS:?required}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_TRACING_SAMPLING_PROBABILITY: "0.25"
+    volumes:
+      - /opt/telemetry/keys/jwt-public.pem:/run/secrets/jwt-public.pem:ro
+    networks:
+      - telemetry-private

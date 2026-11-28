@@ -1,0 +1,88 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: leaderboard-service
+  namespace: telemetry-platform
+  labels:
+    app: leaderboard-service
+    app.kubernetes.io/part-of: telemetry-leaderboard-platform
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: leaderboard-service
+  template:
+    metadata:
+      labels:
+        app: leaderboard-service
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: "/actuator/prometheus"
+        prometheus.io/port: "8084"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        fsGroup: 1001
+      containers:
+        - name: leaderboard-service
+          image: ghcr.io/telemetry-platform/leaderboard-service:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8084
+            - name: grpc
+              containerPort: 9084
+          envFrom:
+            - configMapRef:
+                name: telemetry-platform-config
+          env:
+            - name: SERVER_PORT
+              value: "8084"
+            - name: GRPC_SERVER_PORT
+              value: "9084"
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: telemetry-platform-secrets
+                  key: REDIS_PASSWORD
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "256Mi"
+            limits:
+              cpu: "1000m"
+              memory: "512Mi"
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            initialDelaySeconds: 25
+            periodSeconds: 15
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: leaderboard-service
+  namespace: telemetry-platform
+  labels:
+    app: leaderboard-service
+spec:
+  type: ClusterIP
+  selector:
+    app: leaderboard-service
+  ports:
+    - name: http
+      port: 8084
+      targetPort: http
+    - name: grpc
+      port: 9084
+      targetPort: grpc

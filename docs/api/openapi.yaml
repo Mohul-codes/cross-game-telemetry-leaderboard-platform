@@ -1,0 +1,821 @@
+openapi: 3.1.0
+info:
+  title: Cross-Game Player Telemetry & Leaderboard Platform API
+  version: 1.0.0
+  description: |
+    Unified external REST API exposed through Spring Cloud Gateway 5 (`api-gateway`, port `8080`).
+    All error responses conform to RFC 9457 (`application/problem+json`).
+    Internal service-to-service queries use gRPC (`com.telemetry.proto.v1`) and post-ingestion
+    fan-out uses Apache Kafka (`match.completed.v1`).
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+servers:
+  - url: http://localhost:8080
+    description: Local Docker Compose API Gateway
+  - url: https://{domain}
+    description: AWS Single-EC2 HTTPS Deployment (Caddy -> api-gateway)
+    variables:
+      domain:
+        default: telemetry.example.com
+
+tags:
+  - name: Auth
+    description: Player registration and RS256 JWT authentication (`player-service`)
+  - name: Players & Friends
+    description: Cross-game player profiles and friendship management (`player-service`)
+  - name: Matches
+    description: Game server telemetry ingestion and match lookup (`match-service`)
+  - name: Statistics
+    description: Real-time per-game and cross-game aggregated player stats (`statistics-service`)
+  - name: Leaderboards
+    description: Global, regional, seasonal, and friends leaderboards (`leaderboard-service`)
+  - name: Achievements
+    description: Achievement catalog and player unlock/progress tracking (`achievement-service`)
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: RS256 signed JWT issued by `POST /api/v1/auth/login` or `POST /api/v1/auth/register` (15 minute expiry).
+    GameServerApiKey:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+      description: Pre-shared game-server API key validated at `api-gateway` for match telemetry ingestion.
+
+  schemas:
+    ProblemDetail:
+      type: object
+      required: [type, title, status, detail]
+      properties:
+        type:
+          type: string
+          format: uri
+          example: https://telemetry.platform/errors/validation
+        title:
+          type: string
+          example: Unprocessable Content
+        status:
+          type: integer
+          example: 422
+        detail:
+          type: string
+          example: One or more player IDs do not exist
+        instance:
+          type: string
+          example: /api/v1/matches/complete
+        missingPlayerIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+
+    RegisterRequest:
+      type: object
+      required: [username, email, password, displayName, region]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 32
+          example: nova_striker
+        email:
+          type: string
+          format: email
+          example: nova@example.com
+        password:
+          type: string
+          minLength: 8
+          example: StrongPass!2026
+        displayName:
+          type: string
+          maxLength: 64
+          example: Nova Striker
+        region:
+          type: string
+          enum: [NA, EU, APAC, LATAM, OCE]
+          example: NA
+
+    LoginRequest:
+      type: object
+      required: [usernameOrEmail, password]
+      properties:
+        usernameOrEmail:
+          type: string
+          example: nova_striker
+        password:
+          type: string
+          example: StrongPass!2026
+
+    AuthResponse:
+      type: object
+      required: [accessToken, tokenType, expiresInSeconds, player]
+      properties:
+        accessToken:
+          type: string
+        tokenType:
+          type: string
+          example: Bearer
+        expiresInSeconds:
+          type: integer
+          example: 900
+        player:
+          $ref: '#/components/schemas/PlayerProfile'
+
+    PlayerProfile:
+      type: object
+      required: [id, username, displayName, region, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        displayName:
+          type: string
+        region:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    FriendRequestPayload:
+      type: object
+      required: [addresseeId]
+      properties:
+        addresseeId:
+          type: string
+          format: uuid
+
+    FriendshipResponse:
+      type: object
+      required: [id, requesterId, addresseeId, status, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        requesterId:
+          type: string
+          format: uuid
+        addresseeId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [PENDING, ACCEPTED, DECLINED]
+        createdAt:
+          type: string
+          format: date-time
+
+    PlayerMatchResultInput:
+      type: object
+      required: [playerId, kills, deaths, assists, score, placement, won]
+      properties:
+        playerId:
+          type: string
+          format: uuid
+        kills:
+          type: integer
+          minimum: 0
+        deaths:
+          type: integer
+          minimum: 0
+        assists:
+          type: integer
+          minimum: 0
+        score:
+          type: integer
+          minimum: 0
+        placement:
+          type: integer
+          minimum: 1
+        won:
+          type: boolean
+
+    CompleteMatchRequest:
+      type: object
+      required: [externalMatchId, gameId, mode, region, season, durationSeconds, completedAt, players]
+      properties:
+        externalMatchId:
+          type: string
+          maxLength: 128
+          example: val-na-2026-0001
+        gameId:
+          type: string
+          example: valorant
+        mode:
+          type: string
+          example: ranked
+        region:
+          type: string
+          enum: [NA, EU, APAC, LATAM, OCE]
+        season:
+          type: string
+          example: S2026-Q4
+        durationSeconds:
+          type: integer
+          minimum: 1
+          example: 1840
+        completedAt:
+          type: string
+          format: date-time
+        players:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/PlayerMatchResultInput'
+
+    MatchResponse:
+      type: object
+      required: [matchId, externalMatchId, gameId, mode, region, season, durationSeconds, completedAt, duplicate, players]
+      properties:
+        matchId:
+          type: string
+          format: uuid
+        externalMatchId:
+          type: string
+        gameId:
+          type: string
+        mode:
+          type: string
+        region:
+          type: string
+        season:
+          type: string
+        durationSeconds:
+          type: integer
+        completedAt:
+          type: string
+          format: date-time
+        duplicate:
+          type: boolean
+        players:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlayerMatchResultInput'
+
+    GameStatsResponse:
+      type: object
+      properties:
+        playerId:
+          type: string
+          format: uuid
+        gameId:
+          type: string
+        matchesPlayed:
+          type: integer
+        wins:
+          type: integer
+        losses:
+          type: integer
+        kills:
+          type: integer
+        deaths:
+          type: integer
+        assists:
+          type: integer
+        totalScore:
+          type: integer
+        bestScore:
+          type: integer
+        kdRatio:
+          type: number
+          format: double
+        winRate:
+          type: number
+          format: double
+        lastMatchAt:
+          type: string
+          format: date-time
+
+    CrossGameStatsSummaryResponse:
+      type: object
+      properties:
+        playerId:
+          type: string
+          format: uuid
+        totalMatchesPlayed:
+          type: integer
+        totalWins:
+          type: integer
+        totalLosses:
+          type: integer
+        totalKills:
+          type: integer
+        totalDeaths:
+          type: integer
+        totalAssists:
+          type: integer
+        overallKdRatio:
+          type: number
+          format: double
+        overallWinRate:
+          type: number
+          format: double
+        games:
+          type: array
+          items:
+            $ref: '#/components/schemas/GameStatsResponse'
+
+    LeaderboardEntry:
+      type: object
+      required: [rank, playerId, score]
+      properties:
+        rank:
+          type: integer
+          minimum: 1
+        playerId:
+          type: string
+          format: uuid
+        score:
+          type: integer
+
+    LeaderboardResponse:
+      type: object
+      properties:
+        gameId:
+          type: string
+        scope:
+          type: string
+          example: global
+        totalPlayers:
+          type: integer
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/LeaderboardEntry'
+
+    PlayerRankResponse:
+      type: object
+      properties:
+        gameId:
+          type: string
+        playerId:
+          type: string
+          format: uuid
+        rank:
+          type: integer
+          nullable: true
+        score:
+          type: integer
+        totalPlayers:
+          type: integer
+        neighbors:
+          type: array
+          items:
+            $ref: '#/components/schemas/LeaderboardEntry'
+
+    AchievementStatus:
+      type: object
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        targetValue:
+          type: integer
+        points:
+          type: integer
+        progress:
+          type: integer
+        unlocked:
+          type: boolean
+        unlockedAt:
+          type: string
+          format: date-time
+          nullable: true
+
+paths:
+  /api/v1/auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a new player and issue RS256 JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Player registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '409':
+          description: Username or email already exists
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: Authenticate player credentials and issue RS256 JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+
+  /api/v1/players/{playerId}:
+    get:
+      tags: [Players & Friends]
+      summary: Fetch player profile by UUID
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Player profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerProfile'
+        '404':
+          description: Player not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+
+  /api/v1/players/friends/request:
+    post:
+      tags: [Players & Friends]
+      summary: Send a friendship request
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FriendRequestPayload'
+      responses:
+        '201':
+          description: Friend request created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FriendshipResponse'
+
+  /api/v1/players/friends/{friendshipId}/accept:
+    post:
+      tags: [Players & Friends]
+      summary: Accept a pending friendship request
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: friendshipId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Friendship accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FriendshipResponse'
+
+  /api/v1/matches/complete:
+    post:
+      tags: [Matches]
+      summary: Ingest completed match telemetry (idempotent via externalMatchId)
+      description: |
+        Validates all player IDs synchronously via gRPC `PlayerService.ValidatePlayers` (1s deadline),
+        persists match + results + transactional outbox row atomically in `match_db`, and returns
+        `201 Created` on initial ingestion or `200 OK` on idempotent replay.
+      security:
+        - GameServerApiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompleteMatchRequest'
+      responses:
+        '201':
+          description: Match ingested and queued in transactional outbox
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatchResponse'
+        '200':
+          description: Idempotent replay of an already ingested externalMatchId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatchResponse'
+        '401':
+          description: Missing or invalid X-Api-Key
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '422':
+          description: One or more player IDs do not exist
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '503':
+          description: Upstream player-service unavailable (includes Retry-After header)
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                example: 5
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+
+  /api/v1/matches/{matchId}:
+    get:
+      tags: [Matches]
+      summary: Fetch an ingested match by matchId
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: matchId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Match details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatchResponse'
+        '404':
+          description: Match not found
+
+  /api/v1/stats/players/{playerId}:
+    get:
+      tags: [Statistics]
+      summary: Get cross-game aggregated statistics summary for a player
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Cross-game stats summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CrossGameStatsSummaryResponse'
+
+  /api/v1/stats/players/{playerId}/games/{gameId}:
+    get:
+      tags: [Statistics]
+      summary: Get per-game statistics for a player
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Per-game player statistics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameStatsResponse'
+
+  /api/v1/leaderboards/{gameId}/global:
+    get:
+      tags: [Leaderboards]
+      summary: Get global top-N leaderboard for a game
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+            maximum: 200
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+      responses:
+        '200':
+          description: Global leaderboard entries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeaderboardResponse'
+
+  /api/v1/leaderboards/{gameId}/region/{region}:
+    get:
+      tags: [Leaderboards]
+      summary: Get regional top-N leaderboard for a game
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: region
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+      responses:
+        '200':
+          description: Regional leaderboard entries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeaderboardResponse'
+
+  /api/v1/leaderboards/{gameId}/season/{season}:
+    get:
+      tags: [Leaderboards]
+      summary: Get seasonal top-N leaderboard for a game
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: season
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+      responses:
+        '200':
+          description: Seasonal leaderboard entries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeaderboardResponse'
+
+  /api/v1/leaderboards/{gameId}/players/{playerId}/rank:
+    get:
+      tags: [Leaderboards]
+      summary: Get player rank and +/-5 surrounding neighbors
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Player rank and neighbor window
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerRankResponse'
+
+  /api/v1/leaderboards/{gameId}/friends/{playerId}:
+    get:
+      tags: [Leaderboards]
+      summary: Get friends leaderboard (JWT subject must match playerId; returns 403 otherwise)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Friends leaderboard sorted by composite score descending
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeaderboardResponse'
+        '403':
+          description: Authenticated JWT subject does not own requested playerId
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+
+  /api/v1/achievements/catalog:
+    get:
+      tags: [Achievements]
+      summary: List all 6 platform achievement definitions
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Achievement catalog
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AchievementStatus'
+
+  /api/v1/achievements/players/{playerId}:
+    get:
+      tags: [Achievements]
+      summary: Get player progress and unlock timestamps across all achievements
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Player achievement statuses
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AchievementStatus'

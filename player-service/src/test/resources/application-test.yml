@@ -1,0 +1,11 @@
+spring:
+  grpc:
+    server:
+      port: 0
+telemetry:
+  jwt:
+    private-key-path: ""
+    public-key-path: ""
+management:
+  tracing:
+    enabled: false

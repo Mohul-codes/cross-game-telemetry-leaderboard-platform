@@ -1,0 +1,156 @@
+{
+  "uid": "telemetry-overview",
+  "title": "Cross-Game Telemetry & Leaderboard Overview",
+  "tags": ["telemetry", "spring-boot", "kafka", "redis", "jvm"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Match Ingestion Rate (matches/sec)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum by (gameId) (rate(telemetry_matches_ingested_total[1m]))",
+          "legendFormat": "{{gameId}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "ops" } }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Leaderboard Query Latency (p50 / p95 / p99)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 0 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum by (le, boardType) (rate(leaderboard_query_latency_seconds_bucket[5m])))",
+          "legendFormat": "p50 {{boardType}}"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, boardType) (rate(leaderboard_query_latency_seconds_bucket[5m])))",
+          "legendFormat": "p95 {{boardType}}"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum by (le, boardType) (rate(leaderboard_query_latency_seconds_bucket[5m])))",
+          "legendFormat": "p99 {{boardType}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" } }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Duplicate Events Skipped",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 4, "x": 16, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum by (service) (telemetry_kafka_duplicates_skipped_total)",
+          "legendFormat": "{{service}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "DLT Messages Routed",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 4, "x": 20, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum by (service) (telemetry_kafka_dlt_messages_total)",
+          "legendFormat": "{{service}}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Kafka Consumer Lag (records-lag-max)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 8 },
+      "targets": [
+        {
+          "expr": "max by (application, client_id) (kafka_consumer_fetch_manager_records_lag_max)",
+          "legendFormat": "{{application}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "JVM Heap Memory Used",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 8 },
+      "targets": [
+        {
+          "expr": "sum by (application) (jvm_memory_used_bytes{area=\"heap\"})",
+          "legendFormat": "{{application}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "bytes" } }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "JVM Threads & Virtual Thread Metrics",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 8 },
+      "targets": [
+        {
+          "expr": "jvm_threads_live_threads",
+          "legendFormat": "live {{application}}"
+        },
+        {
+          "expr": "rate(jvm_threads_started_threads_total[1m])",
+          "legendFormat": "started/s {{application}}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Process CPU & Container Memory",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "targets": [
+        {
+          "expr": "process_cpu_usage",
+          "legendFormat": "cpu {{application}}"
+        },
+        {
+          "expr": "jvm_memory_committed_bytes{area=\"heap\"} / jvm_memory_max_bytes{area=\"heap\"}",
+          "legendFormat": "heap ratio {{application}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "percentunit" } }
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "HikariCP Database Pool Utilization",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "targets": [
+        {
+          "expr": "hikaricp_connections_active",
+          "legendFormat": "active {{application}} ({{pool}})"
+        },
+        {
+          "expr": "hikaricp_connections_pending",
+          "legendFormat": "pending {{application}} ({{pool}})"
+        },
+        {
+          "expr": "hikaricp_connections_max",
+          "legendFormat": "max {{application}} ({{pool}})"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+# Loadtest profile with elevated token-bucket ceilings for k6 constant-arrival-rate benchmarks
+spring:
+  cloud:
+    gateway:
+      server:
+        webflux:
+          default-filters:
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: ${GATEWAY_RATE_LIMIT_REPLENISH:500}
+                redis-rate-limiter.burstCapacity: ${GATEWAY_RATE_LIMIT_BURST:1000}
+                redis-rate-limiter.requestedTokens: 1
+                key-resolver: "#{@playerOrIpKeyResolver}"

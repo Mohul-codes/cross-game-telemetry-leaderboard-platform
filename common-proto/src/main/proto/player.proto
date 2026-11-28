@@ -1,0 +1,40 @@
+syntax = "proto3";
+
+package com.telemetry.proto.v1;
+
+option java_multiple_files = true;
+option java_package = "com.telemetry.proto.v1";
+option java_outer_classname = "PlayerProto";
+
+service PlayerService {
+  rpc GetPlayer(GetPlayerRequest) returns (GetPlayerResponse);
+  rpc ValidatePlayers(ValidatePlayersRequest) returns (ValidatePlayersResponse);
+  rpc GetFriendIds(GetFriendIdsRequest) returns (GetFriendIdsResponse);
+}
+
+message GetPlayerRequest {
+  string player_id = 1;
+}
+
+message GetPlayerResponse {
+  string player_id = 1;
+  string username = 2;
+  string region = 3;
+}
+
+message ValidatePlayersRequest {
+  repeated string player_ids = 1;
+}
+
+message ValidatePlayersResponse {
+  bool all_valid = 1;
+  repeated string missing_ids = 2;
+}
+
+message GetFriendIdsRequest {
+  string player_id = 1;
+}
+
+message GetFriendIdsResponse {
+  repeated string friend_ids = 1;
+}

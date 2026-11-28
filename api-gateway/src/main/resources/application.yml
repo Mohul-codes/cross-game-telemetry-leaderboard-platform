@@ -1,0 +1,83 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: api-gateway
+  threads:
+    virtual:
+      enabled: false
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:change_me_redis_password}
+  cloud:
+    compatibility-verifier:
+      enabled: true
+    gateway:
+      server:
+        webflux:
+          default-filters:
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: ${GATEWAY_RATE_LIMIT_REPLENISH:20}
+                redis-rate-limiter.burstCapacity: ${GATEWAY_RATE_LIMIT_BURST:40}
+                redis-rate-limiter.requestedTokens: 1
+                key-resolver: "#{@playerOrIpKeyResolver}"
+          routes:
+            - id: player-auth
+              uri: ${PLAYER_SERVICE_URI:http://localhost:8081}
+              predicates:
+                - Path=/api/v1/auth/**
+            - id: player-api
+              uri: ${PLAYER_SERVICE_URI:http://localhost:8081}
+              predicates:
+                - Path=/api/v1/players/**
+            - id: match-api
+              uri: ${MATCH_SERVICE_URI:http://localhost:8082}
+              predicates:
+                - Path=/api/v1/matches/**
+            - id: stats-api
+              uri: ${STATISTICS_SERVICE_URI:http://localhost:8083}
+              predicates:
+                - Path=/api/v1/stats/**
+            - id: leaderboard-api
+              uri: ${LEADERBOARD_SERVICE_URI:http://localhost:8084}
+              predicates:
+                - Path=/api/v1/leaderboards/**
+            - id: achievement-api
+              uri: ${ACHIEVEMENT_SERVICE_URI:http://localhost:8085}
+              predicates:
+                - Path=/api/v1/achievements/**
+
+telemetry:
+  gateway:
+    jwt-public-key-path: ${JWT_PUBLIC_KEY_PATH:./infra/keys/jwt-public.pem}
+    game-server-api-keys: ${GAME_SERVER_API_KEYS:change_me_valorant_key,change_me_apex_key,change_me_fifa_key}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: when_authorized
+  metrics:
+    tags:
+      application: ${spring.application.name}
+  tracing:
+    sampling:
+      probability: ${OTEL_TRACING_SAMPLING_PROBABILITY:1.0}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTEL_EXPORTER_OTLP_ENDPOINT:http://localhost:4317}
+
+logging:
+  pattern:
+    level: "%5p [${spring.application.name:},%X{traceId:-},%X{spanId:-}]"
