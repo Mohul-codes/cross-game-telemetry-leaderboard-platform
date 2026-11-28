@@ -86,7 +86,8 @@ class StatisticsReliabilityIT {
         kafkaTemplate.send(TelemetryConstants.TOPIC_MATCH_COMPLETED_V1, matchId.toString(), json);
 
         Awaitility.await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> {
-            PlayerGameStatsEntity stats = statsRepository.findById(new PlayerGameStatsId(playerId, "valorant")).orElseThrow();
+            PlayerGameStatsEntity stats = statsRepository.findById(new PlayerGameStatsId(playerId, "valorant")).orElse(null);
+            assertThat(stats).isNotNull();
             assertThat(stats.getKills()).isEqualTo(14);
             assertThat(stats.getDeaths()).isEqualTo(5);
             assertThat(stats.getAssists()).isEqualTo(3);
@@ -113,7 +114,8 @@ class StatisticsReliabilityIT {
                     objectMapper.writeValueAsString(event));
 
             Awaitility.await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
-                PlayerGameStatsEntity stats = statsRepository.findById(new PlayerGameStatsId(playerId, "apex")).orElseThrow();
+                PlayerGameStatsEntity stats = statsRepository.findById(new PlayerGameStatsId(playerId, "apex")).orElse(null);
+                assertThat(stats).isNotNull();
                 assertThat(stats.getKills()).isEqualTo(9);
                 assertThat(stats.getMatchesPlayed()).isEqualTo(1);
                 assertThat(stats.getWins()).isEqualTo(1);
@@ -141,7 +143,8 @@ class StatisticsReliabilityIT {
                     objectMapper.writeValueAsString(event));
 
             Awaitility.await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
-                PlayerGameStatsEntity stats = statsRepository.findById(new PlayerGameStatsId(playerId, "fifa")).orElseThrow();
+                PlayerGameStatsEntity stats = statsRepository.findById(new PlayerGameStatsId(playerId, "fifa")).orElse(null);
+                assertThat(stats).isNotNull();
                 assertThat(stats.getKills()).isEqualTo(4);
                 assertThat(stats.getMatchesPlayed()).isEqualTo(1);
                 assertThat(stats.getWins()).isEqualTo(1);
