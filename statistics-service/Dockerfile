@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-FROM eclipse-temurin:21-jdk-alpine AS builder
+FROM eclipse-temurin:21-jdk-noble AS builder
 WORKDIR /workspace
 
 COPY mvnw pom.xml ./
