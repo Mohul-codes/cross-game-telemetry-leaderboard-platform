@@ -40,12 +40,12 @@ class DatabaseIsolationIT {
             stmt.execute("GRANT ALL PRIVILEGES ON DATABASE match_db TO match_user");
         }
 
-        String baseUrl = postgres.getJdbcUrl().replace("/postgres", "");
-        try (Connection allowed = DriverManager.getConnection(baseUrl + "/player_db", "player_user", "player_secret")) {
+        String hostPort = String.format("jdbc:postgresql://%s:%d", postgres.getHost(), postgres.getFirstMappedPort());
+        try (Connection allowed = DriverManager.getConnection(hostPort + "/player_db", "player_user", "player_secret")) {
             assertThat(allowed.isValid(5)).isTrue();
         }
 
-        assertThatThrownBy(() -> DriverManager.getConnection(baseUrl + "/match_db", "player_user", "player_secret"))
+        assertThatThrownBy(() -> DriverManager.getConnection(hostPort + "/match_db", "player_user", "player_secret"))
                 .isInstanceOf(SQLException.class)
                 .hasMessageContaining("permission denied for database match_db");
     }
