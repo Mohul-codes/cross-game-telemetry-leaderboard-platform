@@ -47,6 +47,7 @@ class DatabaseIsolationIT {
 
         assertThatThrownBy(() -> DriverManager.getConnection(hostPort + "/match_db", "player_user", "player_secret"))
                 .isInstanceOf(SQLException.class)
-                .hasMessageContaining("permission denied for database match_db");
+                .hasMessageContaining("permission denied for database")
+                .hasMessageContaining("match_db");
     }
 }
