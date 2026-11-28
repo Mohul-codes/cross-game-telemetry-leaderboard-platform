@@ -5,6 +5,7 @@ import com.telemetry.player.player.PlayerEntity;
 import com.telemetry.player.player.PlayerRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -25,6 +26,7 @@ public class AuthService {
     private final JwtTokenService jwtTokenService;
     private final PasswordEncoder passwordEncoder;
 
+    @Autowired
     public AuthService(PlayerRepository playerRepository, JwtTokenService jwtTokenService) {
         this(playerRepository, jwtTokenService, new BCryptPasswordEncoder());
     }

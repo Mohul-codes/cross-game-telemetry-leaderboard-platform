@@ -6,6 +6,7 @@ import com.telemetry.proto.v1.PlayerServiceGrpc;
 import io.grpc.StatusRuntimeException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.grpc.client.GrpcChannelFactory;
 import org.springframework.http.HttpStatus;
@@ -24,6 +25,7 @@ public class PlayerFriendGrpcClient {
     private final PlayerServiceGrpc.PlayerServiceBlockingStub stub;
     private final long deadlineMs;
 
+    @Autowired
     public PlayerFriendGrpcClient(
             GrpcChannelFactory channelFactory,
             @Value("${telemetry.leaderboard.player-grpc-deadline-ms:500}") long deadlineMs) {

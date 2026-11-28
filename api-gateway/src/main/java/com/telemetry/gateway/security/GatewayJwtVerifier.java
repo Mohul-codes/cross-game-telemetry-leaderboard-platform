@@ -7,6 +7,7 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -31,6 +32,7 @@ public class GatewayJwtVerifier {
     private final RSAPublicKey publicKey;
     private final Clock clock;
 
+    @Autowired
     public GatewayJwtVerifier(GatewaySecurityProperties properties) {
         this(loadPublicKey(properties.jwtPublicKeyPath()), Clock.systemUTC());
     }
