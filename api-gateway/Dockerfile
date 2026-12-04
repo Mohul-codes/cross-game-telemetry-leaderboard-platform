@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-FROM eclipse-temurin:21-jdk-noble AS builder
+FROM eclipse-temurin:25-jdk-noble AS builder
 WORKDIR /workspace
 
 COPY mvnw pom.xml ./
@@ -20,7 +20,7 @@ COPY api-gateway api-gateway
 RUN ./mvnw -B -pl api-gateway -am -DskipTests package \
     && java -Djarmode=tools -jar api-gateway/target/api-gateway-*.jar extract --layers --launcher --destination /workspace/extracted
 
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:25-jre-alpine
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 WORKDIR /app
 
